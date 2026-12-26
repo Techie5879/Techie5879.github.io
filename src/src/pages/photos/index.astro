@@ -1,0 +1,155 @@
+---
+import { Image, getImage } from "astro:assets";
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { places } from "../../data/photos.js";
+import { mosaic } from "../../lib/mosaic.ts";
+
+const files = import.meta.glob<ImageMetadata>("../../assets/photos/**/*.jpg", { eager: true, import: "default" });
+
+const sets = await Promise.all(
+  places.map(async ({ slug, title, layout, framed, alt }) => {
+    const source = (name: string) => {
+      const src = files[`../../assets/photos/${slug}/${name}.jpg`];
+      if (!src) throw new Error(`Missing photo: ${slug}/${name}`);
+      return src;
+    };
+    const { boxes, height } = mosaic(layout, (name) => source(name).width / source(name).height);
+    const alts: Record<string, string> = alt;
+    const mats: Record<string, string | undefined> = framed;
+    const photos = await Promise.all(
+      boxes.map(async ({ name, x, y, width }) => {
+        const src = source(name);
+        const full = await getImage({ src, format: "webp", quality: 88 });
+        return { src, mat: mats[name], alt: alts[name], full: full.src, width, left: x, top: y / height };
+      })
+    );
+    return { slug, title, height, photos };
+  })
+);
+const pct = (n: number) => `${(n * 100).toFixed(3)}%`;
+---
+
+<BaseLayout title="Photos" pageTitle="Photos">
+  {sets.map((place) => (
+    <section class="section" id={place.slug} data-place>
+      <h2>{place.title}</h2>
+
+      <div class="sheet" style={`aspect-ratio: 1 / ${place.height.toFixed(4)}`}>
+        {place.photos.map((photo) => (
+          <a href={photo.full} style={`left: ${pct(photo.left)}; top: ${pct(photo.top)}; width: ${pct(photo.width)}`}>
+            <Image
+              src={photo.src}
+              alt={photo.alt}
+              widths={[200, 400, 640, 960]}
+              sizes={`(max-width: 46rem) ${Math.ceil(photo.width * 100)}vw, ${Math.ceil(photo.width * 44)}rem`}
+              quality={82}
+            />
+          </a>
+        ))}
+      </div>
+
+      <dialog class="viewer" aria-label={`${place.title} photos`}>
+        <div class="track">
+          {place.photos.map((photo) => (
+            <div class:list={["slide", { framed: photo.mat }]} style={photo.mat && `--mat: ${photo.mat}`}>
+              <img src={photo.full} alt={photo.alt} width={photo.src.width} height={photo.src.height} loading="lazy" />
+            </div>
+          ))}
+        </div>
+        <div class="bar mono">
+          <button data-step="-1" aria-label="Previous photo">←</button>
+          <span data-count></span>
+          <button data-step="1" aria-label="Next photo">→</button>
+          <button data-close>close</button>
+        </div>
+      </dialog>
+    </section>
+  ))}
+</BaseLayout>
+
+<script>
+  document.querySelectorAll<HTMLElement>("[data-place]").forEach((place) => {
+    const dialog = place.querySelector("dialog")!;
+    const track = dialog.querySelector<HTMLElement>(".track")!;
+    const count = dialog.querySelector<HTMLElement>("[data-count]")!;
+    const links = [...place.querySelectorAll<HTMLAnchorElement>(".sheet a")];
+
+    const current = () => Math.round(track.scrollLeft / track.clientWidth);
+    const show = (i: number) => {
+      track.scrollTo({ left: i * track.clientWidth, behavior: "instant" });
+      update();
+    };
+    const update = () => {
+      if (dialog.open) count.textContent = `${current() + 1} / ${links.length}`;
+    };
+
+    links.forEach((link, i) =>
+      link.addEventListener("click", (event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+        event.preventDefault();
+        dialog.showModal();
+        show(i);
+      })
+    );
+    track.addEventListener("scroll", update, { passive: true });
+    dialog.addEventListener("keydown", (event) => {
+      const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      show(current() + step);
+    });
+    dialog.addEventListener("click", (event) => {
+      const target = event.target as HTMLElement;
+      if (target.dataset.step) show(current() + Number(target.dataset.step));
+      else if (target.matches("[data-close], .slide")) dialog.close();
+    });
+  });
+</script>
+
+<style>
+  h2 { font-size: 1.1rem; margin-bottom: 1rem; }
+
+  .sheet { position: relative; }
+  .sheet a { position: absolute; }
+  .sheet a:focus-visible { outline: 1px solid var(--text-muted); outline-offset: 1px; }
+  .sheet img { width: 100%; height: auto; }
+
+  .viewer {
+    width: 100%;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    border: 0;
+    background: var(--bg);
+    color: var(--text-main);
+  }
+  .viewer[open] { display: flex; flex-direction: column; }
+  .track {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+  .slide {
+    flex: 0 0 100%;
+    min-width: 0;
+    display: grid;
+    place-items: center;
+    grid-template: 100% / 100%;
+    padding: 1rem 1rem 0;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+  .slide img { max-width: 100%; max-height: 100%; width: auto; height: auto; }
+  /* A small print on a black mat, black in both themes like the photo itself. */
+  .framed::before { content: ""; grid-area: 1 / 1; width: 100%; height: 100%; background: black; }
+  .framed img { grid-area: 1 / 1; max-width: min(var(--mat), 90%); max-height: 90%; }
+
+  .bar { display: flex; justify-content: center; align-items: center; gap: 0.5rem; padding: 0.4rem 1rem; font-size: 0.78rem; color: var(--text-muted); }
+  .bar span { min-width: 4.5rem; text-align: center; }
+  .bar button { font: inherit; color: inherit; background: none; border: 0; padding: 0.6rem 0.8rem; cursor: pointer; }
+  .bar button:hover { color: var(--text-main); }
+</style>

@@ -2,6 +2,7 @@
 import { getCollection } from "astro:content";
 import BaseLayout from "../layouts/BaseLayout.astro";
 import { site } from "../data/site.js";
+import { places } from "../data/photos.js";
 import PostList from "../components/PostList.astro";
 import { withBase, byDateDesc } from "../lib/utils.js";
 
@@ -32,14 +33,26 @@ const sections = [
       <PostList posts={posts} prefix="/blog/" empty="Nothing yet." />
     </section>
   ))}
+
+  <section class="section">
+    <a class="label" href={withBase("/photos/")}>photos</a>
+    <ul class="ledger places">
+      {places.map((place) => (
+        <li>
+          <span class="what"><a href={withBase(`/photos/#${place.slug}`)}>{place.title}</a></span>
+        </li>
+      ))}
+    </ul>
+  </section>
 </BaseLayout>
 
 <style>
   .intro h1 { font-size: 1.6rem; margin-bottom: 0.9rem; }
-  .intro p { max-width: 36rem; }
   .intro .mono { margin-top: 1.25rem; line-height: 1.8; }
 
   .section .label { margin-bottom: 0.35rem; text-decoration: none; }
   .section .label:hover { color: var(--text-main); }
+  .places { margin-top: 0.65rem; }
+  .places .what { grid-column: 1 / -1; }
   .blurb { font-size: 0.92rem; margin: 0 0 1rem; }
 </style>
